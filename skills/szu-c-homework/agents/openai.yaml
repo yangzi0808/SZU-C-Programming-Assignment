@@ -1,0 +1,7 @@
+interface:
+  display_name: "深大C作业助手"
+  short_description: "完成深大C程序设计作业、运行截图与规范Word文档"
+  default_prompt: "使用 $szu-c-homework 完成下一次C程序设计作业并生成最终Word文件。"
+
+policy:
+  allow_implicit_invocation: false

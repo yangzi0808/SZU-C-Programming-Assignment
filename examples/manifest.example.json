@@ -1,0 +1,15 @@
+{
+  "title": "第一次作业",
+  "student_name": "<YOUR_NAME>",
+  "student_id": "<YOUR_ID>",
+  "items": [
+    {
+      "heading": "1  第一个示例程序",
+      "source": "<PROJECT_ROOT>/作业/code/hello.c",
+      "image": "<SCREENSHOT_PATH>/hello.png",
+      "analysis": [
+        "程序运行后输出Hello from Dev-C++。"
+      ]
+    }
+  ]
+}

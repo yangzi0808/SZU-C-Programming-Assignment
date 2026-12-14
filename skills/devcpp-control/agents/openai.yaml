@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dev-C++ Control"
+  short_description: "Operate Dev-C++ to edit, compile, and run C/C++ code"
+  default_prompt: "Use Dev-C++ to write and run this C program."
