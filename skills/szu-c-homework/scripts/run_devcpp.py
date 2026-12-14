@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
-"""Open a source in Dev-C++, press F11 from the editor, and optionally enter terminal input."""
+"""Open a source in Dev-C++, verify editor contents, press F11 with retries, and enter input."""
 
 from __future__ import annotations
 
 import argparse
 import ctypes
 import json
-import os
+import sys
 import time
 from pathlib import Path
 
 import psutil
-import win32con
 import win32gui
 import win32process
-from pywinauto import Desktop
 from pywinauto.application import Application
 
 
-DEVCPP = Path(
-    os.environ.get("DEVCPP_EXE", r"C:\Program Files\Dev-Cpp\devcpp.exe")
-)
+SKILLS_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SKILLS_ROOT / "devcpp-control" / "scripts"))
+import devcpp_control as dc
+
+
+def _normalized(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
 
 
 def force_foreground(hwnd: int) -> None:
@@ -30,7 +32,6 @@ def force_foreground(hwnd: int) -> None:
     current_thread = kernel32.GetCurrentThreadId()
     target_thread = user32.GetWindowThreadProcessId(hwnd, None)
     foreground_thread = user32.GetWindowThreadProcessId(foreground, None)
-
     for thread in (target_thread, foreground_thread):
         user32.AttachThreadInput(current_thread, thread, True)
     try:
@@ -41,124 +42,97 @@ def force_foreground(hwnd: int) -> None:
             user32.AttachThreadInput(current_thread, thread, False)
 
 
-def process_names() -> dict[int, str]:
-    return {process.pid: process.name().lower() for process in psutil.process_iter(["pid", "name"])}
-
-
-def visible_windows(process: str) -> list[tuple[int, str, str]]:
-    names = process_names()
-    rows: list[tuple[int, str, str]] = []
+def terminal_windows() -> list[int]:
+    names = {
+        process.pid: (process.info.get("name") or "").lower()
+        for process in psutil.process_iter(["pid", "name"])
+    }
+    rows: list[int] = []
 
     def collect(hwnd: int, _) -> None:
         if not win32gui.IsWindowVisible(hwnd):
             return
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        if names.get(pid) == process:
-            rows.append((hwnd, win32gui.GetClassName(hwnd), win32gui.GetWindowText(hwnd)))
+        if names.get(pid) == "windowsterminal.exe" and win32gui.GetWindowText(hwnd).lower().endswith(".exe"):
+            rows.append(hwnd)
 
     win32gui.EnumWindows(collect, None)
     return rows
 
 
-def devcpp_main() -> int:
-    matches = [hwnd for hwnd, class_name, _ in visible_windows("devcpp.exe") if class_name == "TMainForm"]
-    if len(matches) != 1:
-        raise RuntimeError(f"Expected one visible Dev-C++ TMainForm window, found {matches}")
-    return matches[0]
-
-
-def terminal_windows() -> list[int]:
-    return [
-        hwnd
-        for hwnd, _, title in visible_windows("windowsterminal.exe")
-        if title.lower().endswith(".exe")
-    ]
-
-
-def find_open_dialog(timeout: float = 6.0):
+def wait_for_terminal(previous: set[int], timeout: float = 12.0) -> int | None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        for window in Desktop(backend="win32").windows(visible_only=True):
-            try:
-                controls = window.children()
-                if window.class_name() == "#32770" and any(
-                    control.control_id() == 1148 and control.class_name() == "Edit"
-                    for control in controls
-                ):
-                    return window
-            except Exception:
-                continue
-        time.sleep(0.2)
+        rows = [hwnd for hwnd in terminal_windows() if hwnd not in previous]
+        if rows:
+            return rows[-1]
+        time.sleep(0.15)
     return None
 
 
-def open_source(main_hwnd: int, source: Path) -> None:
-    force_foreground(main_hwnd)
-    app = Application(backend="win32").connect(handle=main_hwnd)
-    main = app.window(handle=main_hwnd)
-
-    if source.name.lower() in main.window_text().lower():
-        return
-
-    main.type_keys("^o")
-    dialog = find_open_dialog()
-    if dialog is None:
-        raise RuntimeError("Ctrl+O did not expose an Open dialog with filename control 1148")
-
-    dialog_app = Application(backend="win32").connect(handle=dialog.handle)
-    dialog_window = dialog_app.window(handle=dialog.handle)
-    filename = dialog_window.child_window(control_id=1148, class_name="Edit")
-    filename.set_edit_text(str(source.resolve()))
-    dialog_window.child_window(control_id=1, class_name="Button").click_input()
-
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        if source.name.lower() in win32gui.GetWindowText(main_hwnd).lower():
-            return
-        time.sleep(0.2)
-    raise RuntimeError(f"Dev-C++ did not open {source}; title={win32gui.GetWindowText(main_hwnd)!r}")
+def compiler_message(main) -> str:
+    try:
+        messages = [
+            memo.window_text().strip()
+            for memo in main.descendants(class_name="TMemo")
+            if memo.is_visible() and memo.window_text().strip()
+        ]
+        return max(messages, key=len)[:1200] if messages else ""
+    except Exception:
+        return ""
 
 
-def visible_editor(main_hwnd: int):
-    app = Application(backend="win32").connect(handle=main_hwnd)
-    main = app.window(handle=main_hwnd)
-    editors = [
-        editor
-        for editor in main.descendants(class_name="TSynEdit")
-        if editor.is_visible()
-    ]
-    if len(editors) != 1:
-        raise RuntimeError(f"Expected one visible TSynEdit, found {len(editors)}")
-    return editors[0]
-
-
-def wait_for_terminal(previous: set[int], timeout: float = 20.0) -> int:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        new = [hwnd for hwnd in terminal_windows() if hwnd not in previous]
-        if new:
-            return new[-1]
-        time.sleep(0.2)
-    raise RuntimeError("No new Windows Terminal console appeared after F11")
-
-
-def run(source: Path, input_keys: str | None) -> dict:
+def run(source: Path, input_keys: str | None, keep_open: bool) -> dict:
     source = source.resolve()
     if not source.is_file():
         raise FileNotFoundError(source)
-    if not DEVCPP.is_file():
-        raise FileNotFoundError(DEVCPP)
-    if terminal_windows():
-        raise RuntimeError("A console is already open; close it before starting another run")
+    expected = source.read_text(encoding="utf-8-sig")
 
-    main_hwnd = devcpp_main()
-    open_source(main_hwnd, source)
-    force_foreground(main_hwnd)
-    editor = visible_editor(main_hwnd)
-    editor.set_focus()
-    editor.type_keys("^{HOME}")
-    editor.type_keys("{F11}")
-    terminal_hwnd = wait_for_terminal(set())
+    existing = terminal_windows()
+    if existing:
+        raise RuntimeError(
+            f"A console is already open ({existing}); run capture_devcpp_screenshot.py close-console first"
+        )
+
+    try:
+        _, main = dc.open_file(source)
+    except Exception as open_error:
+        _, candidate = dc.connect()
+        if source.name.lower() not in candidate.window_text().lower():
+            raise open_error
+        dc.restore_active_editor(source, expected)
+        _, main = dc.open_file(source)
+    editor = dc.editor_with_text(main, expected)
+    if editor is None:
+        raise RuntimeError("stage=open: no active editor tab matches the source on disk")
+
+    executable = source.with_suffix(".exe")
+    started = time.time()
+    terminal_hwnd = None
+    attempts = 0
+    for attempts in range(1, 4):
+        editor = dc.editor_with_text(main, expected)
+        if editor is None:
+            raise RuntimeError("stage=before-f11: editor content no longer matches the source")
+        dc._focus_main(main)
+        editor.set_focus()
+        editor.type_keys("^{HOME}")
+        editor.type_keys("{F11}")
+        terminal_hwnd = wait_for_terminal(set(), timeout=10)
+        if terminal_hwnd:
+            break
+        time.sleep(0.7)
+
+    fresh_exe = executable.is_file() and executable.stat().st_mtime >= started - 2
+    if terminal_hwnd is None:
+        detail = compiler_message(main)
+        return {
+            "ok": False,
+            "stage": "compile",
+            "attempts": attempts,
+            "message": detail or "F11 did not open a console and no fresh executable was observed",
+            "fresh_executable": fresh_exe,
+        }
 
     if input_keys:
         time.sleep(0.3)
@@ -169,26 +143,32 @@ def run(source: Path, input_keys: str | None) -> dict:
 
     return {
         "ok": True,
+        "stage": "running",
         "source": str(source),
-        "main_handle": main_hwnd,
+        "main_handle": main.handle,
         "terminal_handle": terminal_hwnd,
-        "window_title": win32gui.GetWindowText(main_hwnd),
+        "attempts": attempts,
+        "fresh_executable": fresh_exe,
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, type=Path)
-    parser.add_argument("--input", dest="input_keys", help="pywinauto key sequence, e.g. 3{SPACE}8{ENTER}")
+    parser.add_argument("--input", dest="input_keys", help="pywinauto key sequence, e.g. 12{SPACE}5{ENTER}")
+    parser.add_argument("--keep-open", action="store_true", help="accepted for script compatibility")
     args = parser.parse_args()
     try:
-        result = run(args.source, args.input_keys)
+        result = run(args.source, args.input_keys, args.keep_open)
     except Exception as error:
-        result = {"ok": False, "error_type": type(error).__name__, "error": str(error)}
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 1
+        result = {
+            "ok": False,
+            "stage": "open-or-input",
+            "error_type": type(error).__name__,
+            "error": str(error),
+        }
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0
+    return 0 if result.get("ok") else 1
 
 
 if __name__ == "__main__":

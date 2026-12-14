@@ -155,7 +155,7 @@ python skills\szu-c-homework\scripts\run_devcpp.py --source "C:\path\program.c" 
 抓取源码加运行结果：
 
 ```powershell
-python skills\szu-c-homework\scripts\capture_devcpp_screenshot.py capture --output "C:\path\shot.png"
+python skills\szu-c-homework\scripts\capture_devcpp_screenshot.py capture --source "C:\path\program.c" --output "C:\path\shot.png"
 ```
 
 关闭运行窗口：
@@ -189,7 +189,7 @@ Dev-C++ 5.11 是较早的 32 位程序。常见的界面自动化接口有时找
 - 不同版本的 Dev-C++ 控件可能不同，需要重新检查窗口类名和控件 ID。
 - Word 自动检查依赖本机 Microsoft Word；没有 Word 时只能生成文件，不能完整做 PDF 页面检查。
 - 扫描版教材没有可复制文字，需要先把相关页面渲染成图片再人工核对。
-- Dev-C++ 的截图位置与分辨率有关，脚本提供了宽度、高度和窗口比例参数。
+- 截图会自动临时调整编辑器字号并恢复；如果可读字号下限内仍放不下，脚本会明确报错，需要重新检查截图布局。
 
 ## 使用建议
 

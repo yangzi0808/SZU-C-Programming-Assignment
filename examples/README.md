@@ -27,7 +27,9 @@ int main(void)
 - `<PROJECT_ROOT>`：你的作业项目目录
 - `<SCREENSHOT_PATH>`：Dev-C++ 源码加运行结果截图
 
-每一项代表一个独立程序。题目里要求“分析结果”时，在 `analysis` 里补充文字。
+每一项代表一个独立程序。只有题目原话明确要求“分析结果”“说明理由”或“比较”时，才设置 `analysis_required: true`，并同时填写题目原话和回答。题目没要求时保持 `false`，不要加 `analysis`。
+
+`verification` 用来记录程序输入和应该出现的输出。没有输入时把 `stdin` 写成空字符串。
 
 ## 生成 Word
 

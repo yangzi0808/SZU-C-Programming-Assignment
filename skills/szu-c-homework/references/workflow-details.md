@@ -1,163 +1,215 @@
 # Detailed assignment workflow
 
-Read this reference for end-to-end completion of an assignment.
+## 1. Build the assignment checklist first
 
-## 1. Read the LMS assignment
+Read the complete LMS description. Click the assignment title, not `去交作业`.
 
-Use the existing logged-in in-app browser. Open:
+Expand every range and list into independent programs. Examples:
 
-`https://lms.szu.edu.cn/course/32878/homework#/?pageIndex=1`
+- `5.3–5.6` expands to four items.
+- `5.8–5.12` expands to five items.
+- `5.16–5.17` expands to two items.
 
-Click the assignment title, not `去交作业`. Wait for the assignment page to load and read the entire `作业说明`. Preserve the parent numbers and sub-item numbers.
+For each program record:
 
-Classify the items:
+| Field | Meaning |
+| --- | --- |
+| `number` | Assignment number, including sub-number |
+| `origin` | LMS direct question, textbook example, or textbook exercise |
+| `heading` | Text used in Word |
+| `short_name` | Stable English name for source, exe, and screenshot |
+| `analysis_required` | Boolean; true only for the exact sub-item that asks for analysis/reason/comparison |
+| `analysis_basis` | Exact assignment wording and sub-item when analysis is required |
+| `stdin` | Plain text sent to the executable during verification |
+| `stdout_contains` | Required output fragments |
+| `returncode` | Expected exit code, usually 0 |
 
-- Direct question: the complete requirement appears in the LMS text. Implement it directly.
-- Textbook example or exercise: the LMS only names an example/exercise. Locate the exact scanned page and inspect it before writing code.
-- Study-only reference: if the LMS says only to understand named examples and then lists the programs to compile, do not silently add the study-only examples as submissions.
+Print the checklist count before coding. A mismatch between expected and actual count blocks the batch.
 
-## 2. Locate scanned textbook problems
+## 2. Read the LMS and textbook
 
-The textbook is a 395-page image-only PDF. Text extraction returns no useful content.
+Use the already logged-in in-app browser for the course page.
 
-1. Render the table-of-contents pages, normally PDF pages 19-24, with `pdftoppm`.
-2. Identify the printed page number of the chapter or exercise section.
-3. Convert printed page to PDF page using the observed offset. In this edition, printed page 1 is PDF page 25, so `PDF page = printed page + 24`.
-4. Render the relevant PDF page at high resolution and inspect the image. Confirm the exercise number, code, required input, output format, and any analysis prompt.
-5. For a changed or uncertain edition, recalculate the offset from the rendered table of contents rather than assuming +24.
+- Direct question: implement the exact requirement from the LMS.
+- Textbook example/exercise: locate and inspect the PDF page before coding.
+- Study-only reference: do not submit it merely because it is mentioned.
 
-Use the bundled Poppler `pdftoppm.exe`; do not rely on extracted text for these scans.
+The textbook is scanned. Render pages with Poppler and inspect images. The fifth-edition index is in [textbook-fifth-edition-index.md](textbook-fifth-edition-index.md). Do not trust the index when the PDF edition differs; verify the TOC.
 
-## 3. Create and run source
+## 3. Create source in Dev-C++
 
-Place sources in `<project-root>\作业\code` with descriptive names such as `hw3_1_gdp.c` or `example_1_1.c`.
+Set `DEVCPP_EXE` when Dev-C++ is not at the default path.
 
-Use the `devcpp-control` skill and its UI helper to create new files. Do not substitute direct file editing for the required Dev-C++ editor workflow.
-
-Source rules:
-
-- Keep only the C source.
-- Do not copy the question into comments or strings.
-- Do not add explanatory comments.
-- Preserve the required textbook logic when the assignment says to compile an example verbatim, apart from removing comments.
-- Use short, readable lines. Lines that appear below the terminal overlay must end before the terminal's left edge in the screenshot.
-
-Run:
+Create files through the editor:
 
 ```powershell
-python scripts\run_devcpp.py --source "D:\path\program.c"
+python skills\devcpp-control\scripts\devcpp_control.py write --path "<project-root>\作业\code\name.c" --text-file "C:\payloads\name.txt"
 ```
 
-For interactive programs, pass a pywinauto key sequence:
+Rules:
+
+- No comments and no copied question text.
+- Keep the required logic.
+- Verify saved file bytes and the active `TSynEdit` text. A title still showing `Untitled...` is not proof of failure when both contents match.
+- Use `--overwrite` only after reading the target and confirming replacement is intended.
+- Close the saved tab with the `close` command during large batches:
 
 ```powershell
-python scripts\run_devcpp.py --source "D:\path\program.c" --input "12{SPACE}89{SPACE}45{ENTER}"
+python skills\devcpp-control\scripts\devcpp_control.py close --path "<project-root>\作业\code\name.c"
 ```
 
-Use `{SPACE}` rather than a literal space when sending multiple scanf inputs. Verify the output and return value. If the source changed, run the program again before taking the screenshot.
-
-## 4. Capture one complete image
-
-For each independent program:
-
-1. Close the current terminal only after the run has completed.
-2. Start the next program and finish all interactive input.
-3. Run:
+## 4. Run and test
 
 ```powershell
-python scripts\capture_devcpp_screenshot.py capture --output "C:\path\shot.png"
+python skills\szu-c-homework\scripts\run_devcpp.py --source "<project-root>\作业\code\name.c"
 ```
 
-The capture script:
-
-- makes the process DPI-aware;
-- captures a readable logical-size crop while the Dev-C++ window is full-screen, so the lower compiler pane normally falls outside the crop;
-- sends `Ctrl+Home` to show the beginning of the source;
-- places the terminal over the lower-right blank area;
-- captures the source and terminal in one PNG.
-
-Inspect the PNG before using it. Confirm every source line, input, program output, process-exit line, and "press any key" prompt are visible. If a deep source line is covered, shorten it by splitting a call or string across lines, save, rerun, and capture again.
-
-Close the completed run:
+For input:
 
 ```powershell
-python scripts\capture_devcpp_screenshot.py close-console
+python skills\szu-c-homework\scripts\run_devcpp.py --source "<project-root>\作业\code\name.c" --input "12{SPACE}89{SPACE}45{ENTER}"
 ```
 
-## 5. Build the Word submission
+The runner:
 
-Create a manifest with this shape:
+- opens/activates by editor content, not title;
+- refuses F11 when the editor and disk disagree;
+- retries F11 and rechecks the editor;
+- sends input only after a terminal handle exists;
+- reports a stage such as `open`, `compile`, or `running`.
+
+If compilation fails, inspect the compiler output instead of repeating input.
+
+## 5. Capture a verified single image
+
+```powershell
+python skills\szu-c-homework\scripts\capture_devcpp_screenshot.py capture --source "<project-root>\作业\code\name.c" --output "C:\path\shot.png"
+```
+
+The default capture is a real-window composite:
+
+1. Resolve the active editor by matching it against the `--source` file.
+2. Hide the console temporarily.
+3. Close the lower compiler pane after the full-size window is active.
+4. Read the configured editor font size and count source lines.
+5. Temporarily zoom out with Ctrl+mouse wheel only when needed; minimum font is 8 pt.
+6. Capture the source and verify both line count and estimated last-row position.
+7. Restore the editor zoom in `finally`.
+8. Show the terminal at the top of the desktop and capture its entire window.
+9. Verify terminal text does not touch the bottom edge.
+10. Choose vertical stacking for normal items or a side-by-side layout when a tall source/output would otherwise prevent a readable one-page Word layout.
+
+The JSON report includes source/terminal sizes, detected text groups, zoom steps, final font, margins, and `editor_font_restored`. A failure produces `ok: false`; do not use an incomplete image.
+
+Close the console idempotently:
+
+```powershell
+python skills\szu-c-homework\scripts\capture_devcpp_screenshot.py close-console
+```
+
+Already-closed consoles return `ok: true`.
+
+## 6. Manifest and analysis policy
+
+Example:
 
 ```json
 {
-  "title": "第一次作业",
+  "title": "第四次作业",
   "student_name": "<student-name>",
   "student_id": "<student-id>",
   "items": [
     {
-      "heading": "1-1  教材例1.1",
-      "source": "D:/学习资料/c程序设计/作业/code/example_1_1.c",
-      "image": "C:/path/shot01.png",
-      "analysis": ["Optional analysis lines required by the question."]
+      "heading": "3  教材习题4.3",
+      "source": "<project-root>/作业/code/hw4_3_expr.c",
+      "image": "C:/screenshots/hw4_3_expr.png",
+      "analysis_required": true,
+      "analysis_basis": "教材习题4.3原文：分析表达式的运行结果",
+      "analysis": ["required analysis"],
+      "verification": {
+        "stdin": "",
+        "stdout_contains": ["required output"],
+        "returncode": 0
+      }
+    },
+    {
+      "heading": "4  另一道编程题",
+      "source": "<project-root>/作业/code/other.c",
+      "image": "C:/screenshots/other.png",
+      "analysis_required": false,
+      "verification": {
+        "stdin": "3 8\n",
+        "stdout_contains": ["a=8", "b=3"],
+        "returncode": 0
+      }
     }
   ]
 }
 ```
 
-Build:
+Rules:
+
+- `analysis_required` is mandatory for every item.
+- When true, both the assignment quote and answer are mandatory.
+- When false, `analysis` must be absent or empty.
+- `verification.stdin` is mandatory; use an empty string for no-input programs.
+- Do not add a generic summary just because an executable produced output.
+
+## 7. Build Word and enforce one program per page
 
 ```powershell
-python scripts\build_homework_docx.py --manifest "C:\path\manifest.json" --output "<project-root>\作业\work\第一次作业.docx"
+python skills\szu-c-homework\scripts\build_homework_docx.py --manifest "C:\path\manifest.json" --output "<project-root>\作业\work\第四次作业.docx" --layout-report "C:\reports\homework4-layout.json"
 ```
 
-The builder produces:
+The builder estimates every item and tries a short list of readable combinations from 9.5 pt source/16.4 cm image down to 7.5 pt/11.5 cm. It reports selected sizes and remaining height.
 
-- A4 portrait pages;
-- centered 22 pt bold `C程序设计作业`;
-- a left-aligned 12 pt `姓名：...    学号：...` line;
-- bold numbered headings;
-- 9.5 pt Consolas source;
-- a 16.4 cm wide screenshot;
-- optional 10.5 pt analysis text;
-- a new page for each independent program.
+If no combination fits, it exits nonzero with `LayoutOverflowError`. Do not rewrite correct source merely to force layout without user agreement. Reduce batch noise such as long tabs, or redesign the screenshot/source block explicitly.
 
-## 6. Visual and structural QA
+Each item starts with a page break; heading and all code lines use keep-with-next so Word treats the item as one block.
 
-Use Word COM on this machine because LibreOffice is unavailable. Export to `C:\CodexTmp`, never to the user profile:
+## 8. Batch Word export
 
 ```powershell
-$env:DOCX_PATH="<project-root>\作业\work\第一次作业.docx"
-$env:PDF_OUT="C:\CodexTmp\homework1\第一次作业.pdf"
-powershell.exe -NoProfile -STA -Command '$w=New-Object -ComObject Word.Application; $w.Visible=$false; $w.DisplayAlerts=0; $d=$w.Documents.Open($env:DOCX_PATH,$false,$true,$false); $d.Repaginate(); $d.ExportAsFixedFormat($env:PDF_OUT,17); $d.Close(0); $w.Quit()'
+python skills\szu-c-homework\scripts\export_word_pages.py --inputs "D:\work\第四次作业.docx" "D:\work\第五次作业.docx" --output-dir "C:\CodexTmp"
 ```
 
-If the stock Office script's `GetActiveObject` cannot attach, use the direct `New-Object -ComObject Word.Application` form above.
+The exporter:
 
-Render with the bundled runtime:
+- copies inputs to a flat ASCII directory outside the user profile;
+- snapshots existing Word PIDs;
+- disables MSOfficePLUS temporarily;
+- runs one isolated Word worker with a timeout;
+- prefers `SaveAs2(..., 17)` and falls back to `ExportAsFixedFormat`;
+- records page count, PDF path, bytes, method, and elapsed time;
+- restores `LoadBehavior` in `finally`;
+- terminates only Word processes created after the worker started.
+
+The report path appears under `"report"`. Keep the report for validation.
+
+## 9. Validate and inspect
 
 ```powershell
-python "<office-com-windows-skill>\scripts\pdf2png.py" "C:\CodexTmp\homework1\第一次作业.pdf" "C:\CodexTmp\homework1\render" 150
+python skills\szu-c-homework\scripts\validate_homework.py --manifest "C:\path\manifest.json" --docx "<project-root>\作业\work\第四次作业.docx" --page-report "C:\CodexTmp\<run>\export_report.json" --run-checks
 ```
 
-Inspect every rendered page at full display size. Run:
+Validation includes:
 
-```powershell
-python scripts\validate_homework.py --manifest "C:\path\manifest.json" --docx "<project-root>\作业\work\第一次作业.docx"
-```
+- source exists, contains no comments, and exe is not older than source;
+- screenshot dimensions;
+- optional executable run with stdin/stdout/return-code checks;
+- title, identity line, headings, A4 layout, image count;
+- exact bidirectional analysis check;
+- actual Word page count from the export report equals the number of independent programs.
 
-Required checks:
+Render every PDF page and inspect it. Unit counts alone are insufficient.
 
-- title and identity line are correct;
-- program count equals inline-image count and page count;
-- every source and screenshot is complete;
-- required analysis and input instructions are present;
-- no image clips, text overlaps, or missing glyphs;
-- every source has no comments and every `.exe` exists.
+## 10. Sync the installed skill
 
-If only the first page changed, compare page 2 onward with the previously approved render. Identical pixel arrays are acceptable evidence that unchanged pages remain valid.
+The repository copies under `skills/` are authoritative. After testing:
 
-## 7. Finalize files
+1. Install `skills/szu-c-homework` and `skills/devcpp-control` under `%USERPROFILE%\.codex\skills`.
+2. Compare every installed file with the repository version using hashes.
+3. Remove `__pycache__` from both copies.
+4. Run `quick_validate.py` on both skills.
 
-The final directory should contain the current submission Word files and the user's reference sample. Remove obsolete long-name or duplicate versions only after all replacements pass QA. Use exact paths and never delete broad directories.
-
-Do not submit the Word file to the LMS unless explicitly authorized.
+Do not maintain a separate hand-edited copy.
